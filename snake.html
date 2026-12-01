@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Snake — built from one prompt</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; background: #0b0b14; overflow: hidden; font-family: "Inter", "Segoe UI", system-ui, sans-serif; cursor: none; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  header { width: 1280px; display: flex; align-items: baseline; justify-content: space-between; padding: 0 8px 14px; }
+  h1 { color: #f5f5fa; font-size: 44px; letter-spacing: 6px; font-weight: 800; }
+  h1 span { color: #4ade80; }
+  .score-box { color: #f5f5fa; font-size: 30px; font-weight: 700; }
+  .score-box b { color: #e879f9; font-size: 44px; }
+  #game { display: block; background: #10101d; border: 3px solid #262640; border-radius: 18px; box-shadow: 0 0 80px rgba(76, 222, 128, 0.15); }
+  footer { width: 1280px; display: flex; justify-content: space-between; padding: 14px 8px 0; color: #8b8ba3; font-size: 22px; }
+  footer .tag { color: #c41c83; font-weight: 700; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>SNAKE<span>.</span></h1>
+    <div class="score-box">SCORE <b id="score">0</b></div>
+  </header>
+  <canvas id="game" width="1280" height="720"></canvas>
+  <footer>
+    <div>Arrow keys to steer &middot; eat the glowing dots</div>
+    <div class="tag">DEMO &middot; AUTO-PLAY</div>
+  </footer>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const CELL = 40;                 // 32 x 18 grid
+const COLS = 32, ROWS = 18;
+let snake = [{x: 8, y: 9}, {x: 7, y: 9}, {x: 6, y: 9}];
+let dir = {x: 1, y: 0};
+let food = spawnFood();
+let score = 0;
+let alive = true;
+let steps = 0;
+
+function spawnFood() {
+  while (true) {
+    const f = {x: Math.floor(Math.random() * COLS), y: Math.floor(Math.random() * ROWS)};
+    if (!snake.some(s => s.x === f.x && s.y === f.y)) return f;
+  }
+}
+function cellFree(x, y, tailWillMove) {
+  if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return false;
+  const body = tailWillMove ? snake.slice(0, -1) : snake;
+  return !body.some(s => s.x === x && s.y === y);
+}
+// Greedy auto-player: among safe moves, pick the one that gets closest to the food.
+function autoSteer() {
+  const head = snake[0];
+  const moves = [{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}]
+    .filter(m => !(m.x === -dir.x && m.y === -dir.y));
+  let best = null, bestScore = Infinity;
+  for (const m of moves) {
+    const nx = head.x + m.x, ny = head.y + m.y;
+    if (!cellFree(nx, ny, true)) continue;
+    // small flood-fill safety: require some room after the move
+    const d = Math.abs(nx - food.x) + Math.abs(ny - food.y);
+    const room = flood(nx, ny);
+    const s = d * 10 - room;
+    if (s < bestScore) { bestScore = s; best = m; }
+  }
+  if (best) dir = best;
+}
+function flood(sx, sy) {
+  const seen = new Set([sx + ',' + sy]);
+  const q = [[sx, sy]];
+  const body = new Set(snake.slice(0, -1).map(s => s.x + ',' + s.y));
+  let n = 0;
+  while (q.length && n < 60) {
+    const [x, y] = q.shift(); n++;
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nx = x + dx, ny = y + dy, k = nx + ',' + ny;
+      if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS || seen.has(k) || body.has(k)) continue;
+      seen.add(k); q.push([nx, ny]);
+    }
+  }
+  return n;
+}
+function tick() {
+  if (!alive) return;
+  autoSteer();
+  const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+  if (!cellFree(head.x, head.y, false)) { alive = false; return; }
+  snake.unshift(head);
+  if (head.x === food.x && head.y === food.y) {
+    score += 10;
+    document.getElementById('score').textContent = score;
+    food = spawnFood();
+  } else {
+    snake.pop();
+  }
+  steps++;
+}
+function draw() {
+  ctx.fillStyle = '#10101d';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  // grid dots
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  for (let x = 0; x < COLS; x++) for (let y = 0; y < ROWS; y++) {
+    ctx.fillRect(x * CELL + CELL / 2 - 1, y * CELL + CELL / 2 - 1, 2, 2);
+  }
+  // food: glowing magenta dot
+  const fx = food.x * CELL + CELL / 2, fy = food.y * CELL + CELL / 2;
+  const g = ctx.createRadialGradient(fx, fy, 2, fx, fy, 26);
+  g.addColorStop(0, 'rgba(232,121,249,1)');
+  g.addColorStop(0.4, 'rgba(196,28,131,0.9)');
+  g.addColorStop(1, 'rgba(196,28,131,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(fx, fy, 26, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f0abfc';
+  ctx.beginPath(); ctx.arc(fx, fy, 9, 0, Math.PI * 2); ctx.fill();
+  // snake
+  snake.forEach((s, i) => {
+    const t = 1 - i / snake.length;
+    ctx.fillStyle = i === 0 ? '#4ade80' : `rgb(${34 + Math.round(60 * t)}, ${197 - Math.round(40 * (1 - t))}, ${94})`;
+    const r = 15;
+    const x = s.x * CELL + 3, y = s.y * CELL + 3, w = CELL - 6, h = CELL - 6;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.fill();
+  });
+  // eyes on head
+  const h = snake[0];
+  const ex = h.x * CELL + CELL / 2, ey = h.y * CELL + CELL / 2;
+  ctx.fillStyle = '#0b0b14';
+  ctx.beginPath(); ctx.arc(ex - 7 + dir.x * 5, ey - 6 + dir.y * 5, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(ex + 7 + dir.x * 5, ey - 6 + dir.y * 5, 4, 0, Math.PI * 2); ctx.fill();
+  if (!alive) {
+    ctx.fillStyle = 'rgba(11,11,20,0.75)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#f5f5fa';
+    ctx.font = '800 72px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 10);
+    ctx.font = '700 34px Inter, sans-serif';
+    ctx.fillStyle = '#e879f9';
+    ctx.fillText('SCORE ' + score, canvas.width / 2, canvas.height / 2 + 50);
+  }
+}
+setInterval(() => { tick(); draw(); }, 100);
+draw();
+</script>
+</body>
+</html>
